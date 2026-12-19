@@ -30,16 +30,16 @@ jobs:
 
       - name: Prepare Wine and staging patches
         run: |
-          ./patches/protonprep-valve-staging.sh < /dev/null || true
-          (cd wine && ./tools/make_unicode) || true
+          yes "" | ./patches/protonprep-valve-staging.sh || true
+          (cd wine && ./tools/make_unicode)
           sed -i 's/static ULONGLONG coarse_monotonic_counter/static __attribute__((unused)) ULONGLONG coarse_monotonic_counter/' wine/dlls/ntdll/unix/sync.c
-          git -C wine status -s
+          ls -lh wine/nls/locale.nls
 
       - name: Configure and build Proton
         run: |
-          mkdir -p ../build
-          cd ../build
-          ../${{ github.event.repository.name }}/configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
+          mkdir -p build
+          cd build
+          ../configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
           make -j$(nproc) redist
 
       - name: Create GitHub Release with .tar.gz
@@ -48,4 +48,4 @@ jobs:
           tag_name: ${{ github.event.inputs.build_name }}
           name: ${{ github.event.inputs.build_name }}
           files: |
-            ../build/${{ github.event.inputs.build_name }}.tar.gz
+            build/${{ github.event.inputs.build_name }}.tar.gz
