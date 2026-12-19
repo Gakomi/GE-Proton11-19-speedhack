@@ -1889,9 +1889,15 @@ $(PROTON37_TRACKED_FILES_TARGET): $(addprefix $(SRCDIR)/,proton_3.7_tracked_file
 USER_SETTINGS_PY_TARGET := $(addprefix $(DST_BASE)/,user_settings.sample.py)
 $(USER_SETTINGS_PY_TARGET): $(addprefix $(SRCDIR)/,user_settings.sample.py)
 
+SPEEDHACK_JSON_TARGET := $(addprefix $(DST_BASE)/,speedhack.json)
+$(SPEEDHACK_JSON_TARGET): $(addprefix $(SRCDIR)/,speedhack.json.template) | $(DST_DIR)
+	cp -a $< $@
+
 DIST_COPY_TARGETS := $(FILELOCK_TARGET) $(PROTON_PY_TARGET) \
                      $(VULKAN_BINDINGS_TARGET) $(UTILITIES_TARGET) \
                      $(PROTON37_TRACKED_FILES_TARGET) $(USER_SETTINGS_PY_TARGET)
+
+all-dist: $(SPEEDHACK_JSON_TARGET)
 
 ifeq ($(ENABLE_WOW64),1)
 USER_SETTINGS_WOW64_PY_TARGET := $(addprefix $(DST_BASE)/,user_settings.py)
