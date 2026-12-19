@@ -1,0 +1,49 @@
+name: Build GE-Proton SpeedHack
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 'Release Build Name'
+        required: true
+        default: 'GE-Proton11-19-speedhack'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Maximize runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare Wine and staging patches
+        run: |
+          cd wine
+          ../patches/protonprep-valve-staging.sh
+
+      - name: Configure and build Proton
+        run: |
+          mkdir -p ../build
+          cd ../build
+          ../${{ github.event.repository.name }}/configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
+          make -j$(nproc) redist
+
+      - name: Create GitHub Release with .tar.gz
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.build_name }}
+          name: ${{ github.event.inputs.build_name }}
+          files: |
+            ../build/${{ github.event.inputs.build_name }}.tar.gz
