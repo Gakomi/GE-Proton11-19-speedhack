@@ -58,7 +58,7 @@ Edit `speedhack.json` inside your installed compatibility tool folder, or create
 {
   "speed": 3.0,
   "toggle": 1,
-  "keys": "control,f1"
+  "keys": "page_down"
 }
 ```
 
@@ -70,7 +70,7 @@ Edit `speedhack.json` inside your installed compatibility tool folder, or create
 Override global settings for a specific game in its Steam **Launch Options**:
 
 ```bash
-SPEEDHACK_SPEED=3.0 SPEEDHACK_TOGGLE=1 SPEEDHACK_KEYS=control,f1 %command%
+SPEEDHACK_SPEED=3.0 SPEEDHACK_TOGGLE=1 SPEEDHACK_KEYS=page_down %command%
 ```
 
 You can also create a per-game JSON config at `~/.speedhack/<APP_ID>.json`.
