@@ -6,7 +6,6 @@ This build retains all the upstream Wine/Proton-staging patches, protonfixes, Me
 Disclaimer:
 • This is an unofficial custom build and is not affiliated with or supported by Valve, GloriousEggroll, or LtSquigs. Please do not open bug reports on their repositories for issues encountered with this build.
 • Speedhacks are not guaranteed to be stable in all games. Do not use this tool in any online or multiplayer scenario where you would not use Cheat Engine.
-• Running non-Steam games outside of Steam is only supported using umu-launcher.
 
 Building from Source
 
