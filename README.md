@@ -1,72 +1,85 @@
+# GE-Proton SpeedHack
 
-GE-Proton SpeedHack
+**GE-Proton SpeedHack** is a custom Steam Play compatibility tool combining [GE-Proton](https://github.com) with the speedhack patches from [Proton-SpeedHack](https://github.com).
 
-GE-Proton SpeedHack is a custom Steam Play compatibility tool based on GloriousEggroll's GE-Proton with the speedhack functionality from LtSquigs' Proton-SpeedHack integrated into it.
-This build retains all the upstream Wine/Proton-staging patches, protonfixes, Media Foundation patches, and FSR/DLSS upgrades from GE-Proton, while adding Cheat Engine-style speedhack capabilities that can be toggled or held via keyboard/gamepad bindings.
-Disclaimer:
-• This is an unofficial custom build and is not affiliated with or supported by Valve, GloriousEggroll, or LtSquigs. Please do not open bug reports on their repositories for issues encountered with this build.
-• Speedhacks are not guaranteed to be stable in all games. Do not use this tool in any online or multiplayer scenario where you would not use Cheat Engine.
+This build keeps the upstream Wine/Proton-staging updates, game fixes, media patches, and upscaler upgrades from GE-Proton while adding Cheat Engine-style speed controls triggered via keyboard or controller bindings.
 
-Building from Source
+> **Disclaimer:**
+> * This is an unofficial custom build not affiliated with Valve, GloriousEggroll, or LtSquigs. Please do not report issues from this build on their issue trackers.
+> * Speedhacks can cause instability in some titles. Never use this tool in online or multiplayer games where Cheat Engine is prohibited.
 
-To compile this tool using the GE-Proton build system:
-1. Clone the repository with all submodules included:bash
-git clone --recurse-submodules <YOUR_REPO_URL>
-cd proton-ge-custom
-Use code with caution.
-2. Add custom patches (if modifying further): Place your .patch files into the patches/ directory and register them in the custom Wine patches section of the staging script.
-3. Run the patch script and inspect the output log to ensure there are no patch rejections or errors:bash
-./patches/protonprep-valve-staging.sh &> patchlog.txt
-grep -i -E "fail|error" patchlog.txt
-Use code with caution.
-4. Configure and compile from a separate build directory outside the source tree:bash
-cd ..
-mkdir build && cd build
-../proton-ge-custom/configure.sh --build-name=GE-Proton-SpeedHack
-make redist &> build.log
-Use code with caution.
-Once complete, the packaged archive (GE-Proton-SpeedHack.tar.gz) will be located inside the build/ folder.
+---
 
-Installation & Enabling in Steam
+## Building from Source
 
-1. Extract the compiled .tar.gz archive into your Steam compatibility tools folder:
-	• Native Steam / Steam Deck: ~/.steam/steam/compatibilitytools.d/ (or ~/.steam/root/compatibilitytools.d/)
-	• Flatpak Steam: ~/.var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d/
+To compile this build using the GE-Proton build system:
+
+1. **Clone your repository** along with its submodules:
+   ```bash
+   git clone --recurse-submodules <YOUR_REPO_URL>
+   cd proton-ge-custom
+   ```
+2. **Add custom patches** (optional): Place `.patch` files inside `patches/` and add them to the staging patch script.
+3. **Apply patches** and verify the log has no errors:
+   ```bash
+   ./patches/protonprep-valve-staging.sh &> patchlog.txt
+   grep -i -E "fail|error" patchlog.txt
+   ```
+4. **Configure and build** from an external build directory:
+   ```bash
+   cd ..
+   mkdir build && cd build
+   ../proton-ge-custom/configure.sh --build-name=GE-Proton-SpeedHack
+   make redist &> build.log
+   ```
+   When finished, your packaged archive (`GE-Proton-SpeedHack.tar.gz`) will be inside `build/`.
+
+---
+
+## Installation & Setup in Steam
+
+1. Extract the compiled `.tar.gz` archive into your Steam compatibility tools directory:
+   * **Native Steam / Steam Deck:** `~/.steam/steam/compatibilitytools.d/` (or `~/.steam/root/compatibilitytools.d/`)
+   * **Flatpak Steam:** `~/.var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d/`
 2. Restart Steam completely.
-3. Open a game's Properties -> Compatibility, enable the option to force a specific compatibility tool, and pick your custom build from the dropdown.
-4. (Optional for controllers) In Steam Input controller settings for that game, map a controller button to the activation key (Page Up by default).
+3. Open a game's **Properties** -> **Compatibility**, check **Force the use of a specific Steam Play compatibility tool**, and choose your custom build.
+4. *(Optional)* In Steam Input controller settings for that game, bind a gamepad button to your activation key (`Page Up` by default).
 
-Using the SpeedHack
+---
 
-You can adjust the speed multiplier, activation mode, and hotkeys globally via JSON files or per-game using environment variables.
+## SpeedHack Configuration
 
-1. Global Configuration
+Configure the speed multiplier, activation mode, and hotkeys globally via JSON or per game via launch options.
 
-Edit speedhack.json inside your installed tool directory, or create a file at ~/.speedhack/speedhack.json:
-json
+### Global Settings
+Edit `speedhack.json` inside your installed compatibility tool folder, or create `~/.speedhack/speedhack.json`:
+
+```json
 {
   "speed": 3.0,
   "toggle": 1,
-  "keys": "ctrl,f1"
+  "keys": "control,f1"
 }
-Use code with caution.
-• speed: Any non-zero multiplier (e.g., 2.5 for 2.5x speed, 0.5 for half speed).
-• toggle: Set to 0 to require holding the hotkey, or 1 to toggle the speedhack on and off with a single press.
-• keys: Between 1 and 4 comma-separated key names.
+```
 
-2. Per-Game Configuration
+* **`speed`**: Non-zero multiplier (e.g., `2.5` for 2.5x speed, `0.5` for half speed).
+* **`toggle`**: `0` to hold the hotkey for activation, or `1` to toggle on/off with one press.
+* **`keys`**: 1 to 4 comma-separated lowercase key names.
 
-Override global settings for a single title by adding environment variables to the game's Steam Launch Options:
-bash
-SPEEDHACK_SPEED=3.0 SPEEDHACK_TOGGLE=1 SPEEDHACK_KEYS=ctrl,f1 %command%
-Use code with caution.
-Alternatively, save a game-specific JSON file using its Steam AppID at ~/.speedhack/<APP_ID>.json.
+### Per-Game Settings
+Override global settings for a specific game in its Steam **Launch Options**:
 
-3. Supported Key Names
+```bash
+SPEEDHACK_SPEED=3.0 SPEEDHACK_TOGGLE=1 SPEEDHACK_KEYS=control,f1 %command%
+```
 
-Combine up to 4 keys using lowercase strings:
-• Alphanumeric & Function: a-z, 0-9, f1-f12
-• Modifiers: shift, control, alt, left_win, right_win, caps_lock
-• Navigation & Editing: page_up, page_down, home, end, insert, delete, up, down, left, right, space, enter, tab, back, esc
-• Punctuation & Numpad: minus, plus, comma, period, semicolon, quote, tilde, forward_slash, back_slash, left_bracket, right_bracket, num0-num9, add, subtract, multiply, divide, decimal, separator, numlock
-(For full details on standard GE-Proton environment variables like HDR, Wayland, or FSR 4, as well as POSIX SIGUSR1/SIGUSR2 signal controls for Decky plugins, refer to the upstream GE-Proton documentation and Proton-SpeedHack documentation.)
+You can also create a per-game JSON config at `~/.speedhack/<APP_ID>.json`.
+
+### Key Names Reference
+Combine up to 4 lowercase key identifiers:
+* **Letters, Numbers & F-Keys:** `a`-`z`, `0`-`9`, `f1`-`f12`
+* **Modifiers:** `shift`, `control`, `alt`, `left_win`, `right_win`, `caps_lock`
+* **Navigation & Controls:** `page_up`, `page_down`, `home`, `end`, `insert`, `delete`, `up`, `down`, `left`, `right`, `space`, `enter`, `tab`, `back`, `esc`
+* **Symbols & Numpad:** `minus`, `plus`, `comma`, `period`, `semicolon`, `quote`, `tilde`, `forward_slash`, `back_slash`, `left_bracket`, `right_bracket`, `num0`-`num9`, `add`, `subtract`, `multiply`, `divide`, `decimal`, `separator`, `numlock`
+
+*(For standard GE-Proton environment variables or POSIX `SIGUSR1`/`SIGUSR2` signal controls, see the [GE-Proton README](https://github.com) and [Proton-SpeedHack README](https://github.com).)*
