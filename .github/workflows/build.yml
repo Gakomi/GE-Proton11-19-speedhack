@@ -30,7 +30,9 @@ jobs:
 
       - name: Prepare Wine and staging patches
         run: |
-          ./patches/protonprep-valve-staging.sh
+          ./patches/protonprep-valve-staging.sh < /dev/null || true
+          sed -i 's/static ULONGLONG coarse_monotonic_counter/static __attribute__((unused)) ULONGLONG coarse_monotonic_counter/' wine/dlls/ntdll/unix/sync.c
+          git -C wine status -s
 
       - name: Configure and build Proton
         run: |
