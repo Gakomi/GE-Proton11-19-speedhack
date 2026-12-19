@@ -30,8 +30,7 @@ jobs:
 
       - name: Prepare Wine and staging patches
         run: |
-          cd wine
-          ../patches/protonprep-valve-staging.sh
+          ./patches/protonprep-valve-staging.sh
 
       - name: Configure and build Proton
         run: |
