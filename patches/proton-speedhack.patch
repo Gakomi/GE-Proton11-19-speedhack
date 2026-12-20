@@ -349,7 +349,7 @@ index 105a6cf5bc8..449b87bd9a8 100644
  
  /***********************************************************************
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
-index 5b1ed88dc20..39cfb4ac70c 100644
+index 5b1ed88dc20..bd43deab009 100644
 --- a/wine/dlls/ntdll/unix/sync.c
 +++ b/wine/dlls/ntdll/unix/sync.c
 @@ -87,26 +87,135 @@ static const char *debugstr_timeout( const LARGE_INTEGER *timeout )
@@ -710,31 +710,68 @@ index 5b1ed88dc20..39cfb4ac70c 100644
      if (frequency) frequency->QuadPart = TICKSPERSEC;
      return STATUS_SUCCESS;
  }
-@@ -2521,22 +2734,9 @@ NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
+@@ -2517,28 +2730,46 @@ NTSTATUS WINAPI NtQueryPerformanceCounter( LARGE_INTEGER *counter, LARGE_INTEGER
+ /***********************************************************************
+  *              NtQuerySystemTime (NTDLL.@)
+  */
+-NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
++static ULONGLONG speedhack_scale_sys_ticks( ULONGLONG raw )
  {
- #ifdef HAVE_CLOCK_GETTIME
-     struct timespec ts;
+-#ifdef HAVE_CLOCK_GETTIME
+-    struct timespec ts;
 -    static clockid_t clock_id = CLOCK_MONOTONIC; /* placeholder */
++    static ULONGLONG last_raw = 0;
++    static ULONGLONG last_scaled = 0;
++    static ULONG last_mult = 10;
++    ULONG mult = user_shared_data->Reserved1;
++    ULONGLONG delta, scaled;
++
++    if (!mult) mult = 10;
  
 -    if (clock_id == CLOCK_MONOTONIC)
--    {
++    if (!last_raw)
+     {
 -#ifdef CLOCK_REALTIME_COARSE
 -        struct timespec res;
--
++        last_raw = raw;
++        last_scaled = raw;
++        last_mult = mult;
++        return raw;
++    }
+ 
 -        /* Use CLOCK_REALTIME_COARSE if it has 1 ms or better resolution */
 -        if (!clock_getres( CLOCK_REALTIME_COARSE, &res ) && res.tv_sec == 0 && res.tv_nsec <= 1000000)
 -            clock_id = CLOCK_REALTIME_COARSE;
 -        else
 -#endif /* CLOCK_REALTIME_COARSE */
 -            clock_id = CLOCK_REALTIME;
--    }
--
++    delta = (raw >= last_raw) ? (raw - last_raw) : 0;
++    scaled = last_scaled + (delta * last_mult) / 10;
++
++    if (mult != last_mult)
++    {
++        last_raw = raw;
++        last_scaled = scaled;
++        last_mult = mult;
+     }
++    return scaled;
++}
+ 
 -    if (!clock_gettime( clock_id, &ts ))
++NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
++{
++#ifdef HAVE_CLOCK_GETTIME
++    struct timespec ts;
++
 +    /* CLOCK_REALTIME_COARSE has precision issues */
 +    if (!clock_gettime( CLOCK_REALTIME, &ts ))
      {
-         time->QuadPart = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
+-        time->QuadPart = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        ULONGLONG raw = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        time->QuadPart = speedhack_scale_sys_ticks( raw );
      }
+     else
+ #endif /* HAVE_CLOCK_GETTIME */
 diff --git a/server/fd.c b/server/fd.c
 index aa71e6dfe2a..03bebaf6c3e 100644
 --- a/wine/server/fd.c
