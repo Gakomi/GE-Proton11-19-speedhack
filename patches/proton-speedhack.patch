@@ -1947,6 +1947,14 @@ index 0e57c34f929..d34b53bec0e 100644
  static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
  
  static void get_monotonic_time( struct timespec *ts )
+@@ -146,6 +146,7 @@ static void get_monotonic_time( struct timespec *ts )
+ }
+ 
+ /* return a monotonic time counter, in Win32 ticks, using a coarse timer */
++__attribute__((unused))
+ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
+ {
+     static ULONGLONG last_coarse;
 @@ -100,27 +100,16 @@ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
  /* return a monotonic time counter, in Win32 ticks */
  static inline ULONGLONG monotonic_counter(void)
@@ -1984,14 +1992,6 @@ index 0e57c34f929..d34b53bec0e 100644
  }
  
  #if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC_COARSE)
-@@ -146,6 +146,7 @@ static void get_monotonic_time( struct timespec *ts )
- }
- 
- /* return a monotonic time counter, in Win32 ticks, using a coarse timer */
-+__attribute__((unused))
- static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
- {
-     static ULONGLONG last_coarse;
 @@ -2681,6 +2670,21 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
      return STATUS_SUCCESS;
  }
@@ -2188,7 +2188,7 @@ diff --git a/dlls/wow64/syscall.c b/dlls/wow64/syscall.c
 diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
 --- a/dlls/ntdll/time.c
 +++ b/dlls/ntdll/time.c
-@@ -692,13 +692,54 @@ static BOOL qpc_tsc_counter( LARGE_INTEGER *counter )
+@@ -380,9 +380,48 @@
  /******************************************************************************
   *  RtlQueryPerformanceCounter   [NTDLL.@]
   */
@@ -2232,15 +2232,8 @@ diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
 +
  BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
  {
- #if defined(__x86_64__) && !defined(__arm64ec__)
--    if (qpc_tsc_counter( counter )) return TRUE;
-+    if (qpc_tsc_counter( counter ))
-+    {
-+        counter->QuadPart = speedhack_scale_qpc( counter->QuadPart );
-+        return TRUE;
-+    }
- #endif
      NtQueryPerformanceCounter( counter, NULL );
 +    counter->QuadPart = speedhack_scale_qpc( counter->QuadPart );
      return TRUE;
  }
+ 
