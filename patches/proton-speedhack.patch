@@ -1,5 +1,5 @@
 diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
-index 105a6cf5bc8..b594b9b1214 100644
+index 105a6cf5bc8..449b87bd9a8 100644
 --- a/wine/dlls/ntdll/time.c
 +++ b/wine/dlls/ntdll/time.c
 @@ -29,6 +29,10 @@
@@ -331,13 +331,25 @@ index 105a6cf5bc8..b594b9b1214 100644
  BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
  {
 +#if defined(__x86_64__) && !defined(__arm64ec__)
-+    if (qpc_tsc_counter( counter )) return TRUE;
++    if (!user_shared_data->Reserved1 && qpc_tsc_counter( counter )) return TRUE;
 +#endif
      NtQueryPerformanceCounter( counter, NULL );
      return TRUE;
  }
+@@ -401,8 +716,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceFrequency( LARGE_INTEGER *frequ
+  */
+ ULONG WINAPI DECLSPEC_HOTPATCH NtGetTickCount(void)
+ {
+-    /* note: we ignore TickCountMultiplier */
+-    return user_shared_data->TickCount.LowPart;
++    LARGE_INTEGER counter;
++    NtQueryPerformanceCounter( &counter, NULL );
++    return (ULONG)(counter.QuadPart / 10000);
+ }
+ 
+ /***********************************************************************
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
-index 5b1ed88dc20..f691f8434c1 100644
+index 5b1ed88dc20..39cfb4ac70c 100644
 --- a/wine/dlls/ntdll/unix/sync.c
 +++ b/wine/dlls/ntdll/unix/sync.c
 @@ -87,26 +87,135 @@ static const char *debugstr_timeout( const LARGE_INTEGER *timeout )
@@ -638,7 +650,7 @@ index 5b1ed88dc20..f691f8434c1 100644
  
          /* Note that we yield after establishing the desired timeout, but
             we only care about the result of the yield for zero timeouts */
-@@ -2502,6 +2670,21 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+@@ -2502,13 +2670,58 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
      return STATUS_SUCCESS;
  }
  
@@ -660,17 +672,55 @@ index 5b1ed88dc20..f691f8434c1 100644
  
  /******************************************************************************
   *              NtQueryPerformanceCounter (NTDLL.@)
-@@ -2521,22 +2704,9 @@ NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
+  */
++static ULONGLONG speedhack_scale_ticks( ULONGLONG raw )
++{
++    static ULONGLONG last_raw = 0;
++    static ULONGLONG last_scaled = 0;
++    static ULONG last_mult = 10;
++    ULONG mult = user_shared_data->Reserved1;
++    ULONGLONG delta, scaled;
++
++    if (!mult) mult = 10;
++
++    if (!last_raw)
++    {
++        last_raw = raw;
++        last_scaled = raw;
++        last_mult = mult;
++        return raw;
++    }
++
++    delta = (raw >= last_raw) ? (raw - last_raw) : 0;
++    scaled = last_scaled + (delta * last_mult) / 10;
++
++    if (mult != last_mult)
++    {
++        last_raw = raw;
++        last_scaled = scaled;
++        last_mult = mult;
++    }
++    return scaled;
++}
++
+ NTSTATUS WINAPI NtQueryPerformanceCounter( LARGE_INTEGER *counter, LARGE_INTEGER *frequency )
+ {
+-    counter->QuadPart = monotonic_counter();
++    counter->QuadPart = speedhack_scale_ticks( monotonic_counter() );
+     if (frequency) frequency->QuadPart = TICKSPERSEC;
+     return STATUS_SUCCESS;
+ }
+@@ -2521,22 +2734,9 @@ NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
  {
  #ifdef HAVE_CLOCK_GETTIME
      struct timespec ts;
 -    static clockid_t clock_id = CLOCK_MONOTONIC; /* placeholder */
--
+ 
 -    if (clock_id == CLOCK_MONOTONIC)
 -    {
 -#ifdef CLOCK_REALTIME_COARSE
 -        struct timespec res;
- 
+-
 -        /* Use CLOCK_REALTIME_COARSE if it has 1 ms or better resolution */
 -        if (!clock_getres( CLOCK_REALTIME_COARSE, &res ) && res.tv_sec == 0 && res.tv_nsec <= 1000000)
 -            clock_id = CLOCK_REALTIME_COARSE;
