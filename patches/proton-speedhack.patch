@@ -797,161 +797,6 @@ index aa71e6dfe2a..03bebaf6c3e 100644
 +    set_speedhack_multiplier(req->multiplier);
 +    if (user_shared_data) atomic_store_ulong(&user_shared_data->Reserved1, req->multiplier);
 +}
-diff --git a/server/process.c b/server/process.c
-index 287718adc66..c6acf2e5944 100644
---- a/wine/server/process.c
-+++ b/wine/server/process.c
-@@ -556,9 +556,11 @@ void *get_ptid_entry( unsigned int id )
- /* return the main thread of the process */
- struct thread *get_process_first_thread( struct process *process )
- {
--    struct list *ptr = list_head( &process->thread_list );
--    if (!ptr) return NULL;
--    return LIST_ENTRY( ptr, struct thread, proc_entry );
-+    struct thread *thread;
-+
-+    LIST_FOR_EACH_ENTRY( thread, &process->thread_list, struct thread, proc_entry )
-+        if (!thread->is_system) return thread;
-+    return NULL;
- }
- 
- /* set the state of the process startup info */
-@@ -679,6 +681,7 @@ struct process *create_process( int fd, struct process *parent, unsigned int fla
-     process->unix_pid        = -1;
-     process->exit_code       = STILL_ACTIVE;
-     process->running_threads = 0;
-+    process->user_threads    = 0;
-     process->priority        = PROCESS_PRIOCLASS_NORMAL;
-     process->base_priority   = 8;
-     process->disable_boost   = 0;
-@@ -711,7 +714,7 @@ struct process *create_process( int fd, struct process *parent, unsigned int fla
-     list_init( &process->locks );
-     list_init( &process->asyncs );
-     list_init( &process->classes );
--    list_init( &process->views );
-+    init_mapped_views( process );
- 
-     process->end_time = 0;
- 
-@@ -808,6 +811,7 @@ static void process_destroy( struct object *obj )
-     assert( !process->sigkill_timeout );  /* timeout should hold a reference to the process */
- 
-     close_process_handles( process );
-+    release_kept_inproc_syncs( process );
-     set_process_startup_state( process, STARTUP_ABORTED );
- 
-     if (process->job)
-@@ -1013,6 +1017,7 @@ static void process_killed( struct process *process )
-     process->desktop = 0;
-     cancel_terminating_process_asyncs( process );
-     close_process_handles( process );
-+    release_kept_inproc_syncs( process );
-     if (process->idle_event) release_object( process->idle_event );
-     process->idle_event = NULL;
-     assert( !process->console );
-@@ -1032,6 +1037,7 @@ static void process_killed( struct process *process )
- void add_process_thread( struct process *process, struct thread *thread )
- {
-     list_add_tail( &process->thread_list, &thread->proc_entry );
-+    if (!thread->is_system) process->user_threads++;
-     if (!process->running_threads++)
-     {
-         list_add_tail( &process_list, &process->entry );
-@@ -1054,7 +1060,15 @@ void remove_process_thread( struct process *process, struct thread *thread )
-     assert( process->running_threads > 0 );
-     assert( !list_empty( &process->thread_list ));
- 
-+    /* System threads must not keep a process alive after its final user thread
-+     * exits. At this point every other running thread is a system thread. */
-+    if (!thread->is_system && process->user_threads == 1)
-+    {
-+        terminate_process( process, thread, thread->exit_code );
-+    }
-+
-     list_remove( &thread->proc_entry );
-+    if (!thread->is_system) process->user_threads--;
- 
-     if (!--process->running_threads)
-     {
-@@ -1064,7 +1078,7 @@ void remove_process_thread( struct process *process, struct thread *thread )
-         list_remove( &process->entry );
-         process_killed( process );
-     }
--    else generate_debug_event( thread, DbgExitThreadStateChange, thread );
-+    else if (!thread->is_system) generate_debug_event( thread, DbgExitThreadStateChange, thread );
-     release_object( thread );
- }
- 
-@@ -1868,8 +1882,11 @@ DECL_HANDLER(grant_process_admin_token)
-     if (!(process = get_process_from_handle( req->handle, PROCESS_SET_INFORMATION )))
-         return;
- 
-+    /* Keep the process in its session. The desktop process of a service is in
-+     * session 0: with a token of the default session its children would be in
-+     * another session than itself, and look for named objects there. */
-     if ((token = token_create_admin( TRUE, SecurityIdentification,
--                                     TokenElevationTypeDefault, default_session_id )))
-+                                     TokenElevationTypeDefault, process->session_id )))
-     {
-         release_object( process->token );
-         process->token = token;
-@@ -2078,9 +2095,9 @@ DECL_HANDLER(list_processes)
-         reply->info_size = (reply->info_size + 7) & ~7;
-         reply->info_size += sizeof(struct process_info) + process->imagelen;
-         reply->info_size = (reply->info_size + 7) & ~7;
--        reply->info_size += process->running_threads * sizeof(struct thread_info);
-+        reply->info_size += process->user_threads * sizeof(struct thread_info);
-         reply->process_count++;
--        reply->total_thread_count += process->running_threads;
-+        reply->total_thread_count += process->user_threads;
-         reply->total_name_len += process->imagelen;
-     }
- 
-@@ -2101,7 +2118,7 @@ DECL_HANDLER(list_processes)
-         process_info = (struct process_info *)(buffer + pos);
-         process_info->start_time = process->start_time;
-         process_info->name_len = process->imagelen;
--        process_info->thread_count = process->running_threads;
-+        process_info->thread_count = process->user_threads;
-         process_info->priority = process->priority;
-         process_info->pid = process->id;
-         process_info->parent_pid = process->parent_id;
-@@ -2116,6 +2133,7 @@ DECL_HANDLER(list_processes)
-         {
-             struct thread_info *thread_info = (struct thread_info *)(buffer + pos);
- 
-+            if (thread->is_system) continue;
-             thread_info->start_time = thread->creation_time;
-             thread_info->tid = thread->id;
-             thread_info->base_priority = thread->base_priority;
-diff --git a/server/process.h b/server/process.h
-index 5d157d66979..7df8fd17514 100644
---- a/wine/server/process.h
-+++ b/wine/server/process.h
-@@ -22,6 +22,7 @@
- #define __WINE_SERVER_PROCESS_H
- 
- #include "object.h"
-+#include "wine/rbtree.h"
- 
- struct atom_table;
- struct handle_table;
-@@ -53,6 +54,7 @@ struct process
-     int                  unix_pid;        /* Unix pid for final SIGKILL */
-     int                  exit_code;       /* process exit code */
-     int                  running_threads; /* number of threads running in this process */
-+    int                  user_threads;    /* number of user threads running in this process */
-     timeout_t            start_time;      /* absolute time at process start */
-     timeout_t            end_time;        /* absolute time at process end */
-     affinity_t           affinity;        /* process affinity mask */
-@@ -78,6 +80,7 @@ struct process
-     obj_handle_t         desktop;         /* handle to desktop to use for new threads */
-     struct token        *token;           /* security token associated with this process */
-     struct list          views;           /* list of memory views */
-+    struct rb_tree       views_tree;      /* tree of memory views sorted by base address */
-     client_ptr_t         peb;             /* PEB address in client address space */
-     struct dir_cache    *dir_cache;       /* map of client-side directory cache */
-     unsigned int         trace_data;      /* opaque data used by the process tracing mechanism */
 diff --git a/server/protocol.def b/server/protocol.def
 index 889d97f8377..b95c6ce8531 100644
 --- a/wine/server/protocol.def
@@ -1256,6 +1101,92 @@ index 889d97f8377..b95c6ce8531 100644
 +@REQ(speedhack_set_speed)
 +    unsigned int multiplier;
 +@END
+diff --git a/server/request.c b/server/request.c
+index 7e22a059b6c..9aa7f397f62 100644
+--- a/wine/server/request.c
++++ b/wine/server/request.c
+@@ -409,7 +409,13 @@ int receive_fd( struct process *process )
+     {
+         struct thread *thread;
+ 
+-        if (data.tid) thread = get_thread_from_id( data.tid );
++        if (data.tid)
++        {
++            /* the sender may be gone already, which must not fail the current request */
++            unsigned int error = get_error();
++            thread = get_thread_from_id( data.tid );
++            set_error( error );
++        }
+         else thread = (struct thread *)grab_object( get_process_first_thread( process ));
+ 
+         if (!thread || thread->process != process || thread->state == TERMINATED)
+@@ -505,6 +511,23 @@ int send_client_fd( struct process *process, int fd, obj_handle_t handle )
+     return -1;
+ }
+ 
++static double speedhack_multiplier = 1;
++static timeout_t last_seen_real_time = 0;
++static timeout_t last_seen_fake_time = 0;
++
++void set_speedhack_multiplier(unsigned int multiplier)
++{
++    speedhack_multiplier = (multiplier / 10.0);
++}
++
++static inline timeout_t speedhack_multiply(timeout_t real_time)
++{
++    last_seen_fake_time = (timeout_t)((real_time - last_seen_real_time) * (speedhack_multiplier)) + last_seen_fake_time;
++    last_seen_real_time = real_time;
++
++    return last_seen_fake_time;
++}
++
+ /* return a monotonic time counter */
+ timeout_t monotonic_counter(void)
+ {
+@@ -512,17 +535,17 @@ timeout_t monotonic_counter(void)
+     static mach_timebase_info_data_t timebase;
+ 
+     if (!timebase.denom) mach_timebase_info( &timebase );
+-    return mach_continuous_time() * timebase.numer / timebase.denom / 100;
++    return speedhack_multiply(mach_continuous_time() * timebase.numer / timebase.denom / 100);
+ #elif defined(HAVE_CLOCK_GETTIME)
+     struct timespec ts;
+ #ifdef CLOCK_MONOTONIC_RAW
+     if (!clock_gettime( CLOCK_MONOTONIC_RAW, &ts ))
+-        return (timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100;
++        return speedhack_multiply((timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100);
+ #endif
+     if (!clock_gettime( CLOCK_MONOTONIC, &ts ))
+-        return (timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100;
++        return speedhack_multiply((timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100);
+ #endif
+-    return current_time - server_start_time;
++    return speedhack_multiply(current_time - server_start_time);
+ }
+ 
+ static void master_socket_dump( struct object *obj, int verbose )
+@@ -591,7 +614,8 @@ static void master_socket_poll_event( struct fd *fd, int event )
+         if (thread) clear_error();
+         if ((process = create_process( client, thread ? thread->process : NULL, 0, NULL, NULL, NULL, 0, NULL )))
+         {
+-            create_thread( -1, process, NULL );
++            struct thread *main_thread = create_thread( -1, process, NULL );
++            if (main_thread) add_process_thread( process, main_thread );
+             release_object( process );
+         }
+     }
+diff --git a/server/request.h b/server/request.h
+index 13254d967ed..cde9694ab6f 100644
+--- a/wine/server/request.h
++++ b/wine/server/request.h
+@@ -115,4 +115,6 @@ static inline void set_reply_data_ptr( void *data, data_size_t size )
+     current->reply_data = data;
+ }
+ 
++extern void set_speedhack_multiplier(unsigned int multiplier);
++
+ #endif  /* __WINE_SERVER_REQUEST_H */
 diff --git a/steam_helper/steam.c b/steam_helper/steam.c
 index cb0f354b..120cbb54 100644
 --- a/steam_helper/steam.c
