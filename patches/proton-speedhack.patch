@@ -349,7 +349,7 @@ index 105a6cf5bc8..449b87bd9a8 100644
  
  /***********************************************************************
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
-index 5b1ed88dc20..bd43deab009 100644
+index 5b1ed88dc20..2646524bc8c 100644
 --- a/wine/dlls/ntdll/unix/sync.c
 +++ b/wine/dlls/ntdll/unix/sync.c
 @@ -87,26 +87,135 @@ static const char *debugstr_timeout( const LARGE_INTEGER *timeout )
@@ -772,6 +772,28 @@ index 5b1ed88dc20..bd43deab009 100644
      }
      else
  #endif /* HAVE_CLOCK_GETTIME */
+@@ -2624,8 +2855,9 @@ NTSTATUS WINAPI NtSetIntervalProfile( ULONG interval, KPROFILE_SOURCE source )
+  */
+ ULONG WINAPI NtGetTickCount(void)
+ {
+-    /* note: we ignore TickCountMultiplier */
+-    return user_shared_data->TickCount.LowPart;
++    LARGE_INTEGER counter;
++    NtQueryPerformanceCounter( &counter, NULL );
++    return (ULONG)(counter.QuadPart / 10000);
+ }
+ 
+ 
+@@ -2641,7 +2873,8 @@ NTSTATUS system_time_precise( void *args )
+ 
+     if (!clock_gettime( CLOCK_REALTIME, &ts ))
+     {
+-        *ret = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        ULONGLONG raw = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        *ret = speedhack_scale_sys_ticks( raw );
+         return STATUS_SUCCESS;
+     }
+ #endif
 diff --git a/server/fd.c b/server/fd.c
 index aa71e6dfe2a..03bebaf6c3e 100644
 --- a/wine/server/fd.c
