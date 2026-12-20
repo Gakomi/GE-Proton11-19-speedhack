@@ -1939,23 +1939,14 @@ diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
 index 0e57c34f929..d34b53bec0e 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
-@@ -97,6 +97,7 @@ static LONGLONG system_time_precise(void)
-     return now.tv_sec * (ULONGLONG)TICKSPERSEC + now.tv_nsec / 100 + TICKS_1601_TO_1970;
- }
+@@ -94,29 +94,19 @@ static LONGLONG coarse_monotonic_res;       /* resolution of CLOCK_MONOTONIC_COA
+ static LONGLONG coarse_monotonic_res;       /* resolution of CLOCK_MONOTONIC_COARSE, in ticks */
  
-+__attribute__((unused))
- static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
+ #if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC_COARSE)
+-static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
++static __attribute__((unused)) ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
+ #endif
  
- static void get_monotonic_time( struct timespec *ts )
-@@ -146,6 +146,7 @@ static void get_monotonic_time( struct timespec *ts )
- }
- 
- /* return a monotonic time counter, in Win32 ticks, using a coarse timer */
-+__attribute__((unused))
- static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
- {
-     static ULONGLONG last_coarse;
-@@ -100,27 +100,16 @@ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
  /* return a monotonic time counter, in Win32 ticks */
  static inline ULONGLONG monotonic_counter(void)
  {
@@ -1992,6 +1983,15 @@ index 0e57c34f929..d34b53bec0e 100644
  }
  
  #if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC_COARSE)
+@@ -146,7 +136,7 @@ static void coarse_monotonic_realign( ULONGLONG coarse )
+     }
+ }
+ 
+-static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
++static __attribute__((unused)) ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
+ {
+     ULONGLONG next = __atomic_load_n( &coarse_monotonic_next, __ATOMIC_RELAXED ), ret, hold;
+     LONGLONG offset;
 @@ -2681,6 +2670,21 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
      return STATUS_SUCCESS;
  }
