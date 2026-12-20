@@ -1286,6 +1286,88 @@ static BOOL launched_ubisoft_connect( HANDLE child, const WCHAR *dir )
     return FALSE;
 }
 
+
+static DWORD WINAPI speedhack_thread(void *arg)
+{
+    char buf[64];
+    DWORD packed_keys = 0;
+    BOOL toggle_mode = FALSE;
+    ULONG target_mult = 25;
+    BOOL enabled = FALSE;
+    BOOL prev_pressed = FALSE;
+    BYTE keys[4];
+    int key_count = 0;
+
+    if (GetEnvironmentVariableA("SPEEDHACK_KEYS", buf, sizeof(buf)))
+        packed_keys = (DWORD)strtoul(buf, NULL, 10);
+    if (GetEnvironmentVariableA("SPEEDHACK_TOGGLE", buf, sizeof(buf)))
+        toggle_mode = (atoi(buf) != 0);
+    if (GetEnvironmentVariableA("SPEEDHACK_SPEED", buf, sizeof(buf)))
+    {
+        double spd = atof(buf);
+        if (spd > 0.0) target_mult = (ULONG)(spd * 10.0 + 0.5);
+    }
+
+    typedef NTSTATUS (WINAPI *pfn_wine_update_speedhack_multiplier)(ULONG);
+    pfn_wine_update_speedhack_multiplier p_update_speedhack =
+        (pfn_wine_update_speedhack_multiplier)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_update_speedhack_multiplier");
+    if (!packed_keys || !p_update_speedhack) return 0;
+
+    for (int i = 0; i < 4; i++)
+    {
+        BYTE vk = (BYTE)((packed_keys >> (i * 8)) & 0xFF);
+        if (vk) keys[key_count++] = vk;
+    }
+
+    MESSAGE("SpeedHack active: keys=0x%lx toggle=%d mult=%lu\n",
+                 (unsigned long)packed_keys, toggle_mode, (unsigned long)target_mult);
+
+    for (;;)
+    {
+        BOOL all_down = (key_count > 0);
+        for (int i = 0; i < key_count; i++)
+        {
+            SHORT state = GetAsyncKeyState(keys[i]);
+            if (keys[i] == VK_SHIFT)
+                state |= GetAsyncKeyState(VK_LSHIFT) | GetAsyncKeyState(VK_RSHIFT);
+            else if (keys[i] == VK_CONTROL)
+                state |= GetAsyncKeyState(VK_LCONTROL) | GetAsyncKeyState(VK_RCONTROL);
+            else if (keys[i] == VK_MENU)
+                state |= GetAsyncKeyState(VK_LMENU) | GetAsyncKeyState(VK_RMENU);
+
+            if (!(state & 0x8000))
+            {
+                all_down = FALSE;
+                break;
+            }
+        }
+
+        if (toggle_mode)
+        {
+            if (all_down && !prev_pressed)
+            {
+                enabled = !enabled;
+                p_update_speedhack(enabled ? target_mult : 10);
+                MESSAGE("SpeedHack toggled %s (mult=%lu)\n",
+                             enabled ? "ON" : "OFF",
+                             (unsigned long)(enabled ? target_mult : 10));
+            }
+        }
+        else
+        {
+            if (all_down != enabled)
+            {
+                enabled = all_down;
+                p_update_speedhack(enabled ? target_mult : 10);
+            }
+        }
+
+        prev_pressed = all_down;
+        Sleep(20);
+    }
+    return 0;
+}
+
 BOOL is_ptraced(void)
 {
     DWORD len;
@@ -1387,6 +1469,9 @@ int main(int argc, char *argv[])
 
         if (game_process)
             CreateThread(NULL, 0, steam_drm_thread, child, 0, NULL);
+
+        if (game_process)
+            CreateThread(NULL, 0, speedhack_thread, NULL, 0, NULL);
 
         if (game_process && !env_nonzero("PROTON_KEEP_UBISOFT_LAUNCHER")
                 && get_ubisoft_install_dir( ubisoft_dir, ARRAY_SIZE(ubisoft_dir) )
