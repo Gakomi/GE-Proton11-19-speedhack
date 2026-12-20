@@ -1984,6 +1984,14 @@ index 0e57c34f929..d34b53bec0e 100644
  }
  
  #if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC_COARSE)
+@@ -146,6 +146,7 @@ static void get_monotonic_time( struct timespec *ts )
+ }
+ 
+ /* return a monotonic time counter, in Win32 ticks, using a coarse timer */
++__attribute__((unused))
+ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse )
+ {
+     static ULONGLONG last_coarse;
 @@ -2681,6 +2670,21 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
      return STATUS_SUCCESS;
  }
