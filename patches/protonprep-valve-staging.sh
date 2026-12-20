@@ -1188,14 +1188,15 @@ apply_all_in_dir() {
     echo "WINE: -WAYLAND- winewayland: add a switch for compositing owned windows of another process"
     apply_patch "../patches/wine-hotfixes/pending/winewayland-add-a-switch-for-compositing-owned-windows-of-another-process.patch"
 
-    echo "WINE: -SPEEDHACK- apply speedhack patch"
-    apply_patch "../patches/proton-speedhack.patch"
-
     echo "WINE: RUN AUTOCONF TOOLS/MAKE_REQUESTS"
     autoreconf -f
     ./tools/make_requests
 
     popd
+
+    echo "PROTON: -SPEEDHACK- apply speedhack patch"
+    apply_patch "patches/proton-speedhack.patch"
+    pushd wine && ./tools/make_requests && popd
 
 
 
