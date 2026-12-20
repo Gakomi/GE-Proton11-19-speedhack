@@ -1939,6 +1939,14 @@ diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
 index 0e57c34f929..d34b53bec0e 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
+@@ -97,6 +97,7 @@ static LONGLONG system_time_precise(void)
+     return now.tv_sec * (ULONGLONG)TICKSPERSEC + now.tv_nsec / 100 + TICKS_1601_TO_1970;
+ }
+ 
++__attribute__((unused))
+ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
+ 
+ static void get_monotonic_time( struct timespec *ts )
 @@ -100,27 +100,16 @@ static ULONGLONG coarse_monotonic_counter( ULONGLONG coarse );
  /* return a monotonic time counter, in Win32 ticks */
  static inline ULONGLONG monotonic_counter(void)
@@ -2154,3 +2162,17 @@ index 13254d967ed..cde9694ab6f 100644
 +extern void set_speedhack_multiplier(unsigned int multiplier);
 +
  #endif  /* __WINE_SERVER_REQUEST_H */
+
+diff --git a/dlls/wow64/syscall.c b/dlls/wow64/syscall.c
+--- a/dlls/wow64/syscall.c
++++ b/dlls/wow64/syscall.c
+@@ -709,3 +709,9 @@ NTSTATUS WINAPI wow64_NtWow64IsProcessorFeaturePresent( UINT *args )
+     UINT feature = get_ulong( &args );
+     return pBTCpuIsProcessorFeaturePresent && pBTCpuIsProcessorFeaturePresent( feature );
+ }
++
++NTSTATUS WINAPI wow64_wine_update_speedhack_multiplier( UINT *args )
++{
++    ULONG multiplier = get_ulong( &args );
++    return wine_update_speedhack_multiplier( multiplier );
++}

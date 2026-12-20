@@ -22,6 +22,7 @@ SHELL := /bin/bash
 # We expect the configure script to conditionally set the following:
 #   SRCDIR          - Path to source
 #   BUILD_NAME      - Name of the build for manifests etc.
+BUILD_NAME ?= GE-Proton11-19-speedhack
 #   STEAMRT_IMAGE   - Name of the docker image to use for building
 #
 TARGET_ARCH ?= x86_64
