@@ -28,13 +28,14 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Prepare Wine and staging patches
+      - name: Prepare Wine, staging patches, and Wine 11 SpeedHack fixes
         run: |
           yes "" | ./patches/protonprep-valve-staging.sh || true
           (cd wine && ./tools/make_unicode && ./tools/make_requests && ./dlls/winevulkan/make_vulkan)
           sed -i 's/static ULONGLONG coarse_monotonic_counter/static __attribute__((unused)) ULONGLONG coarse_monotonic_counter/' wine/dlls/ntdll/unix/sync.c
-          printf '\nNTSTATUS WINAPI wow64_wine_update_speedhack_multiplier( UINT *args )\n{\n    double *multiplier = get_ptr( &args );\n    return wine_update_speedhack_multiplier( multiplier );\n}\n' >> wine/dlls/wow64/syscall.c
+          printf '\nNTSTATUS WINAPI wow64_wine_update_speedhack_multiplier( UINT *args )\n{\n    ULONG multiplier = get_ulong( &args );\n    return wine_update_speedhack_multiplier( multiplier );\n}\n' >> wine/dlls/wow64/syscall.c
           ls -lh wine/nls/locale.nls wine/include/wine/vulkan.h
+          tail -n 6 wine/dlls/wow64/syscall.c
 
       - name: Configure and build Proton
         run: |
@@ -43,10 +44,12 @@ jobs:
           ../configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
           make -j$(nproc) redist
 
-      - name: Create GitHub Release with .tar.gz
+      - name: Create GitHub Release with .tar.gz and checksums
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.build_name }}
           name: ${{ github.event.inputs.build_name }}
           files: |
             build/${{ github.event.inputs.build_name }}.tar.gz
+            build/${{ github.event.inputs.build_name }}.sha512sum
+            build/SHA256SUMS
