@@ -37,12 +37,18 @@ jobs:
           ls -lh wine/nls/locale.nls wine/include/wine/vulkan.h
           tail -n 6 wine/dlls/wow64/syscall.c
 
-      - name: Configure and build Proton
+      - name: Configure, build, and verify Proton package
         run: |
           mkdir -p build
           cd build
           ../configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
-          make -j$(nproc) redist
+          make -j$(nproc) BUILD_NAME=${{ github.event.inputs.build_name }} redist
+          echo "$(date +%s) ${{ github.event.inputs.build_name }}" > dist/version
+          cat dist/version
+          rm -f ${{ github.event.inputs.build_name }}.tar.gz ${{ github.event.inputs.build_name }}.sha512sum SHA256SUMS
+          tar -czf ${{ github.event.inputs.build_name }}.tar.gz --transform="s,^\.,${{ github.event.inputs.build_name }}," -C dist .
+          sha512sum ${{ github.event.inputs.build_name }}.tar.gz > ${{ github.event.inputs.build_name }}.sha512sum
+          sha256sum ${{ github.event.inputs.build_name }}.* > SHA256SUMS
 
       - name: Create GitHub Release with .tar.gz and checksums
         uses: softprops/action-gh-release@v2
