@@ -33,6 +33,7 @@ jobs:
           yes "" | ./patches/protonprep-valve-staging.sh || true
           (cd wine && ./tools/make_unicode && ./tools/make_requests && ./dlls/winevulkan/make_vulkan)
           sed -i 's/static ULONGLONG coarse_monotonic_counter/static __attribute__((unused)) ULONGLONG coarse_monotonic_counter/' wine/dlls/ntdll/unix/sync.c
+          printf '\nNTSTATUS WINAPI wow64_wine_update_speedhack_multiplier( UINT *args )\n{\n    double *multiplier = get_ptr( &args );\n    return wine_update_speedhack_multiplier( multiplier );\n}\n' >> wine/dlls/wow64/syscall.c
           ls -lh wine/nls/locale.nls wine/include/wine/vulkan.h
 
       - name: Configure and build Proton
