@@ -1939,7 +1939,7 @@ diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
 index 0e57c34f929..d34b53bec0e 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
-@@ -94,29 +94,19 @@ static LONGLONG coarse_monotonic_res;       /* resolution of CLOCK_MONOTONIC_COA
+@@ -94,28 +94,18 @@
  static LONGLONG coarse_monotonic_res;       /* resolution of CLOCK_MONOTONIC_COARSE, in ticks */
  
  #if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC_COARSE)
