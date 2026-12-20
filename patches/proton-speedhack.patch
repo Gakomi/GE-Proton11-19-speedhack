@@ -2088,6 +2088,7 @@ index 4440f7ead83..54417f67ac5 100644
 +DECL_HANDLER(speedhack_set_speed)
 +{
 +    set_speedhack_multiplier(req->multiplier);
++    if (user_shared_data) atomic_store_ulong(&user_shared_data->Reserved1, req->multiplier);
 +}
 diff --git a/server/protocol.def b/server/protocol.def
 index ff2d171bb58..b95c6ce8531 100644
@@ -2176,3 +2177,62 @@ diff --git a/dlls/wow64/syscall.c b/dlls/wow64/syscall.c
 +    ULONG multiplier = get_ulong( &args );
 +    return wine_update_speedhack_multiplier( multiplier );
 +}
+diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
+--- a/dlls/ntdll/time.c
++++ b/dlls/ntdll/time.c
+@@ -692,13 +692,54 @@ static BOOL qpc_tsc_counter( LARGE_INTEGER *counter )
+ /******************************************************************************
+  *  RtlQueryPerformanceCounter   [NTDLL.@]
+  */
++static LONGLONG speedhack_scale_qpc( LONGLONG raw )
++{
++    static LONG qpc_lock = 0;
++    static LONGLONG last_raw = 0;
++    static LONGLONG last_fake = 0;
++    ULONG mult = user_shared_data->Reserved1;
++    LONGLONG delta, fake;
++
++    if (!mult) mult = 10;
++
++    while (InterlockedCompareExchange( &qpc_lock, 1, 0 ) != 0)
++        YieldProcessor();
++
++    if (!last_raw)
++    {
++        last_raw = raw;
++        last_fake = raw;
++        fake = raw;
++    }
++    else
++    {
++        delta = raw - last_raw;
++        if (delta > 0)
++        {
++            fake = last_fake + (delta * (LONGLONG)mult) / 10;
++            last_raw = raw;
++            last_fake = fake;
++        }
++        else
++        {
++            fake = last_fake;
++        }
++    }
++
++    InterlockedExchange( &qpc_lock, 0 );
++    return fake;
++}
++
+ BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
+ {
+ #if defined(__x86_64__) && !defined(__arm64ec__)
+-    if (qpc_tsc_counter( counter )) return TRUE;
++    if (qpc_tsc_counter( counter ))
++    {
++        counter->QuadPart = speedhack_scale_qpc( counter->QuadPart );
++        return TRUE;
++    }
+ #endif
+     NtQueryPerformanceCounter( counter, NULL );
++    counter->QuadPart = speedhack_scale_qpc( counter->QuadPart );
+     return TRUE;
+ }

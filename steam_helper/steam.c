@@ -1289,6 +1289,8 @@ static BOOL launched_ubisoft_connect( HANDLE child, const WCHAR *dir )
 
 static DWORD WINAPI speedhack_thread(void *arg)
 {
+    typedef NTSTATUS (WINAPI *pfn_wine_update_speedhack_multiplier)(ULONG);
+    pfn_wine_update_speedhack_multiplier p_update_speedhack;
     char buf[64];
     DWORD packed_keys = 0;
     BOOL toggle_mode = FALSE;
@@ -1297,6 +1299,7 @@ static DWORD WINAPI speedhack_thread(void *arg)
     BOOL prev_pressed = FALSE;
     BYTE keys[4];
     int key_count = 0;
+    int i;
 
     if (GetEnvironmentVariableA("SPEEDHACK_KEYS", buf, sizeof(buf)))
         packed_keys = (DWORD)strtoul(buf, NULL, 10);
@@ -1308,24 +1311,23 @@ static DWORD WINAPI speedhack_thread(void *arg)
         if (spd > 0.0) target_mult = (ULONG)(spd * 10.0 + 0.5);
     }
 
-    typedef NTSTATUS (WINAPI *pfn_wine_update_speedhack_multiplier)(ULONG);
-    pfn_wine_update_speedhack_multiplier p_update_speedhack =
-        (pfn_wine_update_speedhack_multiplier)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_update_speedhack_multiplier");
+    p_update_speedhack = (pfn_wine_update_speedhack_multiplier)GetProcAddress(
+        GetModuleHandleW(L"ntdll.dll"), "wine_update_speedhack_multiplier");
     if (!packed_keys || !p_update_speedhack) return 0;
 
-    for (int i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++)
     {
         BYTE vk = (BYTE)((packed_keys >> (i * 8)) & 0xFF);
         if (vk) keys[key_count++] = vk;
     }
 
     MESSAGE("SpeedHack active: keys=0x%lx toggle=%d mult=%lu\n",
-                 (unsigned long)packed_keys, toggle_mode, (unsigned long)target_mult);
+            (unsigned long)packed_keys, toggle_mode, (unsigned long)target_mult);
 
     for (;;)
     {
         BOOL all_down = (key_count > 0);
-        for (int i = 0; i < key_count; i++)
+        for (i = 0; i < key_count; i++)
         {
             SHORT state = GetAsyncKeyState(keys[i]);
             if (keys[i] == VK_SHIFT)
@@ -1349,8 +1351,8 @@ static DWORD WINAPI speedhack_thread(void *arg)
                 enabled = !enabled;
                 p_update_speedhack(enabled ? target_mult : 10);
                 MESSAGE("SpeedHack toggled %s (mult=%lu)\n",
-                             enabled ? "ON" : "OFF",
-                             (unsigned long)(enabled ? target_mult : 10));
+                        enabled ? "ON" : "OFF",
+                        (unsigned long)(enabled ? target_mult : 10));
             }
         }
         else
