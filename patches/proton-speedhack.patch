@@ -1,3 +1,248 @@
+diff --git a/wine/dlls/ntdll/time.c b/wine/dlls/ntdll/time.c
+index b594b9b..449b87b 100644
+--- a/wine/dlls/ntdll/time.c
++++ b/wine/dlls/ntdll/time.c
+@@ -695,7 +695,7 @@ static BOOL qpc_tsc_counter( LARGE_INTEGER *counter )
+ BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
+ {
+ #if defined(__x86_64__) && !defined(__arm64ec__)
+-    if (qpc_tsc_counter( counter )) return TRUE;
++    if (!user_shared_data->Reserved1 && qpc_tsc_counter( counter )) return TRUE;
+ #endif
+     NtQueryPerformanceCounter( counter, NULL );
+     return TRUE;
+@@ -716,8 +716,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceFrequency( LARGE_INTEGER *frequ
+  */
+ ULONG WINAPI DECLSPEC_HOTPATCH NtGetTickCount(void)
+ {
+-    /* note: we ignore TickCountMultiplier */
+-    return user_shared_data->TickCount.LowPart;
++    LARGE_INTEGER counter;
++    NtQueryPerformanceCounter( &counter, NULL );
++    return (ULONG)(counter.QuadPart / 10000);
+ }
+ 
+ /***********************************************************************
+diff --git a/wine/dlls/ntdll/unix/sync.c b/wine/dlls/ntdll/unix/sync.c
+index 0e57c34..2c51195 100644
+--- a/wine/dlls/ntdll/unix/sync.c
++++ b/wine/dlls/ntdll/unix/sync.c
+@@ -2681,13 +2681,58 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+     return STATUS_SUCCESS;
+ }
+ 
++/******************************************************************
++ *           wine_update_speedhack_multiplier
++ */
++NTSTATUS WINAPI wine_update_speedhack_multiplier( ULONG multiplier )
++{
++    SERVER_START_REQ( speedhack_set_speed )
++    {
++        req->multiplier  = multiplier;
++        wine_server_call( req );
++    }
++    SERVER_END_REQ;
++
++    return STATUS_SUCCESS;
++}
++
+ 
+ /******************************************************************************
+  *              NtQueryPerformanceCounter (NTDLL.@)
+  */
++static ULONGLONG speedhack_scale_ticks( ULONGLONG raw )
++{
++    static ULONGLONG last_raw = 0;
++    static ULONGLONG last_scaled = 0;
++    static ULONG last_mult = 10;
++    ULONG mult = user_shared_data->Reserved1;
++    ULONGLONG delta, scaled;
++
++    if (!mult) mult = 10;
++
++    if (!last_raw)
++    {
++        last_raw = raw;
++        last_scaled = raw;
++        last_mult = mult;
++        return raw;
++    }
++
++    delta = (raw >= last_raw) ? (raw - last_raw) : 0;
++    scaled = last_scaled + (delta * last_mult) / 10;
++
++    if (mult != last_mult)
++    {
++        last_raw = raw;
++        last_scaled = scaled;
++        last_mult = mult;
++    }
++    return scaled;
++}
++
+ NTSTATUS WINAPI NtQueryPerformanceCounter( LARGE_INTEGER *counter, LARGE_INTEGER *frequency )
+ {
+-    counter->QuadPart = monotonic_counter();
++    counter->QuadPart = speedhack_scale_ticks( monotonic_counter() );
+     if (frequency) frequency->QuadPart = TICKSPERSEC;
+     return STATUS_SUCCESS;
+ }
+@@ -2696,6 +2741,36 @@ NTSTATUS WINAPI NtQueryPerformanceCounter( LARGE_INTEGER *counter, LARGE_INTEGER
+ /***********************************************************************
+  *              NtQuerySystemTime (NTDLL.@)
+  */
++static ULONGLONG speedhack_scale_sys_ticks( ULONGLONG raw )
++{
++    static ULONGLONG last_raw = 0;
++    static ULONGLONG last_scaled = 0;
++    static ULONG last_mult = 10;
++    ULONG mult = user_shared_data->Reserved1;
++    ULONGLONG delta, scaled;
++
++    if (!mult) mult = 10;
++
++    if (!last_raw)
++    {
++        last_raw = raw;
++        last_scaled = raw;
++        last_mult = mult;
++        return raw;
++    }
++
++    delta = (raw >= last_raw) ? (raw - last_raw) : 0;
++    scaled = last_scaled + (delta * last_mult) / 10;
++
++    if (mult != last_mult)
++    {
++        last_raw = raw;
++        last_scaled = scaled;
++        last_mult = mult;
++    }
++    return scaled;
++}
++
+ NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
+ {
+ #ifdef HAVE_CLOCK_GETTIME
+@@ -2704,7 +2779,8 @@ NTSTATUS WINAPI NtQuerySystemTime( LARGE_INTEGER *time )
+     /* CLOCK_REALTIME_COARSE has precision issues */
+     if (!clock_gettime( CLOCK_REALTIME, &ts ))
+     {
+-        time->QuadPart = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        ULONGLONG raw = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        time->QuadPart = speedhack_scale_sys_ticks( raw );
+     }
+     else
+ #endif /* HAVE_CLOCK_GETTIME */
+@@ -2790,8 +2866,9 @@ NTSTATUS WINAPI NtSetIntervalProfile( ULONG interval, KPROFILE_SOURCE source )
+  */
+ ULONG WINAPI NtGetTickCount(void)
+ {
+-    /* note: we ignore TickCountMultiplier */
+-    return user_shared_data->TickCount.LowPart;
++    LARGE_INTEGER counter;
++    NtQueryPerformanceCounter( &counter, NULL );
++    return (ULONG)(counter.QuadPart / 10000);
+ }
+ 
+ 
+@@ -2807,7 +2884,8 @@ NTSTATUS system_time_precise( void *args )
+ 
+     if (!clock_gettime( CLOCK_REALTIME, &ts ))
+     {
+-        *ret = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        ULONGLONG raw = ticks_from_time_t( ts.tv_sec ) + (ts.tv_nsec + 50) / 100;
++        *ret = speedhack_scale_sys_ticks( raw );
+         return STATUS_SUCCESS;
+     }
+ #endif
+diff --git a/wine/server/fd.c b/wine/server/fd.c
+index 4440f7e..03bebaf 100644
+--- a/wine/server/fd.c
++++ b/wine/server/fd.c
+@@ -3357,3 +3357,9 @@ DECL_HANDLER(set_fd_eof_info)
+         release_object( fd );
+     }
+ }
++
++DECL_HANDLER(speedhack_set_speed)
++{
++    set_speedhack_multiplier(req->multiplier);
++    if (user_shared_data) atomic_store_ulong(&user_shared_data->Reserved1, req->multiplier);
++}
+diff --git a/wine/server/protocol.def b/wine/server/protocol.def
+index ff2d171..b95c6ce 100644
+--- a/wine/server/protocol.def
++++ b/wine/server/protocol.def
+@@ -4583,3 +4583,7 @@ enum fsync_type
+ @REQ(release_kept_inproc_sync)
+     unsigned int serial;        /* serial given to keep_inproc_sync */
+ @END
++
++@REQ(speedhack_set_speed)
++    unsigned int multiplier;
++@END
+diff --git a/wine/server/request.c b/wine/server/request.c
+index 8c433c6..9aa7f39 100644
+--- a/wine/server/request.c
++++ b/wine/server/request.c
+@@ -511,6 +511,23 @@ int send_client_fd( struct process *process, int fd, obj_handle_t handle )
+     return -1;
+ }
+ 
++static double speedhack_multiplier = 1;
++static timeout_t last_seen_real_time = 0;
++static timeout_t last_seen_fake_time = 0;
++
++void set_speedhack_multiplier(unsigned int multiplier)
++{
++    speedhack_multiplier = (multiplier / 10.0);
++}
++
++static inline timeout_t speedhack_multiply(timeout_t real_time)
++{
++    last_seen_fake_time = (timeout_t)((real_time - last_seen_real_time) * (speedhack_multiplier)) + last_seen_fake_time;
++    last_seen_real_time = real_time;
++
++    return last_seen_fake_time;
++}
++
+ /* return a monotonic time counter */
+ timeout_t monotonic_counter(void)
+ {
+@@ -518,17 +535,17 @@ timeout_t monotonic_counter(void)
+     static mach_timebase_info_data_t timebase;
+ 
+     if (!timebase.denom) mach_timebase_info( &timebase );
+-    return mach_continuous_time() * timebase.numer / timebase.denom / 100;
++    return speedhack_multiply(mach_continuous_time() * timebase.numer / timebase.denom / 100);
+ #elif defined(HAVE_CLOCK_GETTIME)
+     struct timespec ts;
+ #ifdef CLOCK_MONOTONIC_RAW
+     if (!clock_gettime( CLOCK_MONOTONIC_RAW, &ts ))
+-        return (timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100;
++        return speedhack_multiply((timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100);
+ #endif
+     if (!clock_gettime( CLOCK_MONOTONIC, &ts ))
+-        return (timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100;
++        return speedhack_multiply((timeout_t)ts.tv_sec * TICKS_PER_SEC + ts.tv_nsec / 100);
+ #endif
+-    return current_time - server_start_time;
++    return speedhack_multiply(current_time - server_start_time);
+ }
+ 
+ static void master_socket_dump( struct object *obj, int verbose )
+diff --git a/wine/server/request.h b/wine/server/request.h
+index 13254d9..cde9694 100644
+--- a/wine/server/request.h
++++ b/wine/server/request.h
+@@ -115,4 +115,6 @@ static inline void set_reply_data_ptr( void *data, data_size_t size )
+     current->reply_data = data;
+ }
+ 
++extern void set_speedhack_multiplier(unsigned int multiplier);
++
+ #endif  /* __WINE_SERVER_REQUEST_H */
 diff --git a/steam_helper/steam.c b/steam_helper/steam.c
 index cb0f354b..d4fdc5e4 100644
 --- a/steam_helper/steam.c

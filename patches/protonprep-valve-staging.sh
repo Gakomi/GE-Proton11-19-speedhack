@@ -3,12 +3,17 @@
 # patch functions
 apply_patch() {
     local patch_path="$1"
-    patch -Np1 < "$patch_path"
+    if ! patch -Np1 < "$patch_path"; then
+        echo "ERROR: failed to apply patch: $patch_path" >&2
+        exit 1
+    fi
 }
 
 apply_all_in_dir() {
     local dir="$1"
+    local patch
     for patch in "$dir"/*.patch; do
+        [ -e "$patch" ] || continue
         apply_patch "$patch"
     done
 }
@@ -23,7 +28,7 @@ apply_all_in_dir() {
     git clean -xdf
     # Some patches touch the dxbc-spirv subproject, so reset it too.
     git submodule foreach --recursive 'git reset --hard HEAD && git clean -xdf'
-    patch -Np1 < ../patches/dxvk/layered-overlay-dxvk.patch
+    apply_patch "../patches/dxvk/layered-overlay-dxvk.patch"
     # Keep child-rendering backpressure from repeatedly recreating launcher swapchains.
     apply_patch "../patches/dxvk/dxvk-preserve-swapchain-on-acquire-backpressure.patch"
     apply_patch "../patches/dxvk/dxgi-defer-initial-fullscreen-for-probe-swapchains.patch"
