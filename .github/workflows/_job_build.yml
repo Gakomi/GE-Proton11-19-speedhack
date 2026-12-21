@@ -52,24 +52,18 @@ jobs:
           fetch-tags: true
           submodules: false
 
-      - name: Patch
-        run: |
-          git submodule update --init --filter=tree:0 --recursive
-          # apply proton-ge-custom patches
-          ./patches/protonprep-valve-staging.sh || true
-          # strip binaries at compile time to save space in the runner
-          patch -Np1 -i ./.github/patches/0001-build-strip-binaries-early.patch
-          mkdir ./build
+      - name: Prepare, verify and build Proton
+        env:
+          BUILD_NAME: ${{ inputs.name }}
+        run: bash .github/scripts/build.sh
 
-      - name: Configure
-        working-directory: ./build
-        run: |
-          ../configure.sh --build-name=${{ inputs.name }} --container-engine=docker
-
-      - name: Make ${{ inputs.name }}
-        working-directory: ./build
-        run: |
-          make -j$(nproc) redist
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: proton-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proton-logs/
+          retention-days: 14
 
       - name: Save cache
         id: ccache-save

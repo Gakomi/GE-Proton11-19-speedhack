@@ -23,28 +23,40 @@ jobs:
           sudo docker system prune -af || true
           df -h
 
-      - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v6
         with:
-          submodules: recursive
+          fetch-depth: 0
 
-      - name: Prepare Wine and staging patches
-        run: |
-          yes "" | ./patches/protonprep-valve-staging.sh
-          (cd wine && ./tools/make_unicode && ./tools/make_requests && ./dlls/winevulkan/make_vulkan)
-          ls -lh wine/nls/locale.nls wine/include/wine/vulkan.h
+      - name: Prepare host
+        run: sudo apt-get update && sudo apt-get install -y ccache fontforge-nox
 
-      - name: Configure, build, and verify Proton package
+      - name: Prepare, verify and build Proton
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
+        run: bash .github/scripts/build.sh
+
+      - name: Set release version and regenerate checksums
+        working-directory: build
+        shell: bash
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
         run: |
-          mkdir -p build
-          cd build
-          ../configure.sh --build-name=${{ github.event.inputs.build_name }} --container-engine=docker
-          make -j$(nproc) BUILD_NAME=${{ github.event.inputs.build_name }} redist
-          echo "$(date +%s) ${{ github.event.inputs.build_name }}" > dist/version
-          rm -f ${{ github.event.inputs.build_name }}.tar.gz ${{ github.event.inputs.build_name }}.sha512sum SHA256SUMS
-          tar -czf ${{ github.event.inputs.build_name }}.tar.gz --transform="s,^\.,${{ github.event.inputs.build_name }}," -C dist .
-          sha512sum ${{ github.event.inputs.build_name }}.tar.gz > ${{ github.event.inputs.build_name }}.sha512sum
-          sha256sum ${{ github.event.inputs.build_name }}.* > SHA256SUMS
+          exec > >(tee "$RUNNER_TEMP/proton-logs/package.log") 2>&1
+          echo "$(date +%s) $BUILD_NAME" > "$BUILD_NAME/version"
+          tar -czf "$BUILD_NAME.tar.gz" "$BUILD_NAME"
+          sha512sum "$BUILD_NAME.tar.gz" > "$BUILD_NAME.sha512sum"
+          sha256sum "$BUILD_NAME.tar.gz" "$BUILD_NAME.sha512sum" > SHA256SUMS
+          sha512sum -c "$BUILD_NAME.sha512sum"
+          sha256sum -c SHA256SUMS
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: proton-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proton-logs/
+          retention-days: 14
 
       - name: Create GitHub Release with .tar.gz and checksums
         uses: softprops/action-gh-release@v2
